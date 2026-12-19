@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام إدارة فريق الترويج — لوحة الإدارة (Supabase)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
+      background-color: #f3f6f9;
+      color: #18222c;
+    }
+    .nav-tab.active {
+      background-color: #0f3d5e;
+      color: #ffffff;
+    }
+    @media print {
+      body * { visibility: hidden; }
+      body.printing-report #printReportArea, body.printing-report #printReportArea * { visibility: visible; }
+      body.printing-report #printReportArea {
+        position: fixed; inset: 0; background: #fff; padding: 16mm; z-index: 9999;
+      }
+      body.printing-qr #printQrArea, body.printing-qr #printQrArea * { visibility: visible; }
+      body.printing-qr #printQrArea {
+        position: fixed; inset: 0; background: #fff; padding: 20mm; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- شاشة تسجيل الدخول المباشر إلى Supabase -->
+  <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#0f3d5e] to-[#0b5c63]">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl space-y-5">
+      <div class="text-center space-y-1.5">
+        <div class="w-14 h-14 rounded-2xl bg-[#0f3d5e]/10 text-[#0f3d5e] mx-auto flex items-center justify-center">
+          <i data-lucide="shield-check" class="w-7 h-7"></i>
+        </div>
+        <h1 class="text-xl font-bold text-[#0f3d5e]">نظام إدارة فريق الترويج</h1>
+        <p class="text-xs text-slate-500">متصل مباشرة بمشروع Supabase (promo-team-staging)</p>
+      </div>
+
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">البريد الإلكتروني أو الرقم الوظيفي</label>
+          <input id="loginEmail" type="text" placeholder="admin@promo.local" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0f3d5e]" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">كلمة المرور</label>
+          <input id="loginPassword" type="password" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0f3d5e]" />
+        </div>
+        <div id="loginError" class="text-xs text-rose-700 font-medium min-h-[16px]"></div>
+        <button id="btnLiveLogin" class="w-full py-3 rounded-xl bg-[#0f3d5e] text-white font-bold hover:bg-[#134e78] transition">
+          تسجيل الدخول الفعلي (Supabase)
+        </button>
+        <button id="btnEnterDemo" class="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition">
+          الدخول السريع بوضع المعاينة التجريبية (Demo)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- التطبيق الرئيسي بعد الدخول -->
+  <div id="appShell" class="hidden min-h-screen flex-col">
+    <header class="bg-[#0f3d5e] text-white shadow-sm sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center">
+            <i data-lucide="map-pin-check" class="w-5 h-5 text-teal-300"></i>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold leading-tight">نظام إدارة فريق الترويج</h1>
+            <p class="text-xs text-slate-300">توقيت اليمن (Asia/Aden) • <span id="connModeLabel">متصل بـ Supabase</span></p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs">
+          <span class="bg-white/10 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-teal-300"></i>
+            <span id="yemenClock">--:--</span>
+          </span>
+          <button id="btnRefreshLive" class="bg-teal-600/50 hover:bg-teal-600 border border-teal-400/40 px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            تحديث
+          </button>
+          <button id="btnLogout" class="bg-white/10 hover:bg-rose-600 px-3 py-1.5 rounded-lg font-medium transition">
+            خروج
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white border-b border-slate-200 text-slate-700">
+        <div class="max-w-7xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto">
+          <button data-tab="dashboard" class="nav-tab active whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            لوحة المتابعة
+          </button>
+          <button data-tab="reviews" class="nav-tab whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-100">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            طابور المراجعة
+            <span id="badgeReviews" class="bg-amber-100 text-amber-800 text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+          </button>
+          <button data-tab="leaves" class="nav-tab whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-100">
+            <i data-lucide="calendar-days" class="w-4 h-4"></i>
+            طلبات الإجازات
+            <span id="badgeLeaves" class="bg-sky-100 text-sky-800 text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+          </button>
+          <button data-tab="branches" class="nav-tab whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-100">
+            <i data-lucide="store" class="w-4 h-4"></i>
+            الفروع وطباعة QR
+          </button>
+          <button data-tab="audit" class="nav-tab whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-100">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            سجل التدقيق
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1">
+      <!-- 1. لوحة المتابعة -->
+      <section id="view-dashboard" class="space-y-5">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" id="kpiGrid"></div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-end gap-3 shadow-sm">
+          <div class="flex-1 min-w-[160px]">
+            <label class="block text-xs font-semibold text-slate-500 mb-1">بحث بالاسم أو الرقم الوظيفي</label>
+            <input id="filterSearch" type="text" placeholder="ابحث عن مروّج..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div class="w-full sm:w-44">
+            <label class="block text-xs font-semibold text-slate-500 mb-1">التاريخ</label>
+            <input id="filterDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+          </div>
+          <button id="btnResetFilters" class="px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-600 hover:bg-slate-50">إعادة ضبط</button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">سجل حضور وانصراف اليوم</h2>
+            <span class="text-xs text-slate-500" id="tableCountLabel">0 مروّج</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-slate-50 text-slate-600 text-xs border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">المروّج</th>
+                  <th class="px-3 py-3">المدينة / السوبر</th>
+                  <th class="px-3 py-3 text-center">حضور الصباح</th>
+                  <th class="px-3 py-3 text-center">انصراف الصباح</th>
+                  <th class="px-3 py-3 text-center">حضور المساء</th>
+                  <th class="px-3 py-3 text-center">انصراف المساء</th>
+                  <th class="px-3 py-3 text-center">البصمة والحالة</th>
+                  <th class="px-4 py-3 text-center">تقرير</th>
+                </tr>
+              </thead>
+              <tbody id="attendanceTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. طابور المراجعة -->
+      <section id="view-reviews" class="hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h2 class="font-bold text-slate-800">استثناءات الحضور وتغييرات بصمة الإصبع</h2>
+          <p class="text-xs text-slate-500">يتم تحديث قاعدة بيانات Supabase مباشرة عند الاعتماد أو الرفض أو فك ربط البصمة.</p>
+        </div>
+        <div id="reviewsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- 3. طلبات الإجازات -->
+      <section id="view-leaves" class="hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <h2 class="font-bold text-slate-800">طلبات الإجازات (مع خصم تلقائي للرصيد عبر RPC)</h2>
+        </div>
+        <div id="leavesList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- 4. الفروع وطباعة QR -->
+      <section id="view-branches" class="hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-bold text-slate-800">السوبرات وأكواد QR المعتمدة</h2>
+              <p class="text-xs text-slate-500">أضف فرعًا جديدًا لحفظه في جدول supermarkets وتوليد كود QR للطباعة.</p>
+            </div>
+            <button id="btnOpenAddBranch" class="px-3.5 py-2 rounded-lg bg-[#0f3d5e] text-white text-xs font-semibold hover:bg-[#134e78] flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              إضافة سوبر جديد
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-slate-50 text-slate-600 text-xs border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">السوبر</th>
+                  <th class="px-3 py-3">المحافظة / المدينة</th>
+                  <th class="px-3 py-3 text-center">الإحداثيات</th>
+                  <th class="px-3 py-3 text-center">النطاق</th>
+                  <th class="px-4 py-3 text-center">كود QR</th>
+                </tr>
+              </thead>
+              <tbody id="branchesTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. سجل التدقيق -->
+      <section id="view-audit" class="hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200">
+            <h2 class="font-bold text-slate-800">سجل التدقيق الإداري (audit_logs)</h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-slate-50 text-slate-600 text-xs border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">التوقيت</th>
+                  <th class="px-4 py-3">نوع الإجراء</th>
+                  <th class="px-4 py-3">المستهدف</th>
+                  <th class="px-4 py-3">السبب</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- نافذة إضافة سوبر -->
+  <div id="addBranchModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-5 space-y-3 shadow-xl">
+      <h3 class="font-bold text-slate-800">إضافة سوبر جديد</h3>
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div class="col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">اسم السوبر</label>
+          <input id="newBrName" type="text" placeholder="مثال: هايبر الشموخ" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">المحافظة</label>
+          <input id="newBrGov" type="text" placeholder="صنعاء" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">المدينة</label>
+          <input id="newBrCity" type="text" placeholder="الأصبحي" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">خط العرض (Lat)</label>
+          <input id="newBrLat" type="number" step="0.0001" value="15.3081" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">خط الطول (Lng)</label>
+          <input id="newBrLng" type="number" step="0.0001" value="44.2054" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div class="col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">نطاق GPS المعتمد (بالمتر)</label>
+          <input id="newBrRadius" type="number" value="80" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="btnCancelBranch" class="px-4 py-2 rounded-lg border border-slate-300 text-xs">إلغاء</button>
+        <button id="btnSaveBranch" class="px-4 py-2 rounded-lg bg-[#0f3d5e] text-white text-xs font-semibold">حفظ في قاعدة البيانات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة طباعة QR -->
+  <div id="qrModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between no-print">
+        <span class="font-bold text-xs text-slate-700">ملصق كود QR المعتمد داخل السوبر</span>
+        <div class="flex items-center gap-2">
+          <button id="btnPrintQrPoster" class="px-3 py-1.5 rounded-lg bg-[#0f3d5e] text-white text-xs font-semibold">طباعة الملصق</button>
+          <button id="btnCloseQrModal" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">إغلاق</button>
+        </div>
+      </div>
+      <div id="printQrArea" class="p-6 text-center space-y-3">
+        <div class="text-xs font-semibold text-teal-700">نظام إدارة فريق الترويج — نقطة تحقق داخلية</div>
+        <h3 id="qrBranchTitle" class="text-lg font-bold text-[#0f3d5e]">—</h3>
+        <div id="qrBranchSub" class="text-xs text-slate-500">—</div>
+        <div id="qrCodeCanvas" class="inline-flex p-3 bg-white border-2 border-[#0f3d5e] rounded-xl my-2"></div>
+        <div id="qrCodeRawText" class="text-[10px] font-mono text-slate-400 break-all"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة معاينة وطباعة تقرير PDF -->
+  <div id="reportModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-white rounded-xl max-w-3xl w-full shadow-2xl overflow-hidden my-auto">
+      <div class="px-5 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between no-print">
+        <span class="font-bold text-sm text-slate-700">تقرير الحضور والانصراف (PDF عربي — A4)</span>
+        <div class="flex items-center gap-2">
+          <button id="btnPrintPdf" class="px-4 py-1.5 rounded-lg bg-[#0f3d5e] text-white text-xs font-semibold">طباعة / حفظ كـ PDF</button>
+          <button id="btnCloseReport" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">إغلاق</button>
+        </div>
+      </div>
+      <div id="printReportArea" class="p-6 space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-5 left-5 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+  <script>
+    const SUPABASE_URL = 'https://bketyyrlafewghemzhyu.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_v_oFmxCyWKq5lixrplSR9g_xcgroDRQ';
+    const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+    const state = {
+      isDemo: false,
+      activeTab: 'dashboard',
+      profiles: [],
+      supermarkets: [],
+      logs: [],
+      leaves: [],
+      audits: []
+    };
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    document.getElementById('filterDate').value = todayStr;
+
+    function yemenTimeNow() {
+      return new Intl.DateTimeFormat('ar-YE', {
+        timeZone: 'Asia/Aden', hour: '2-digit', minute: '2-digit', hour12: true
+      }).format(new Date());
+    }
+
+    function fmtIsoYemen(iso) {
+      if (!iso) return '—';
+      try {
+        return new Intl.DateTimeFormat('ar-YE', {
+          timeZone: 'Asia/Aden', hour: '2-digit', minute: '2-digit', hour12: true
+        }).format(new Date(iso));
+      } catch (_) { return iso; }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      setTimeout(() => el.classList.add('opacity-0'), 3000);
+    }
+
+    function loadDemoData() {
+      state.isDemo = true;
+      state.supermarkets = [
+        { id: 'sup-1', name: 'هايبر الشموخ', governorate: 'صنعاء', city: 'الأصبحي', lat: 15.3081, lng: 44.2054, allowed_radius_meters: 80, qr_code_hash: 'PROMO-QR-SUP01-9281' },
+        { id: 'sup-2', name: 'سوبر ماركت الخليج', governorate: 'حضرموت', city: 'المكلا', lat: 14.5425, lng: 49.1242, allowed_radius_meters: 80, qr_code_hash: 'PROMO-QR-SUP02-4410' }
+      ];
+      state.profiles = [
+        { id: 'u-1', employee_id: 'EMP-101', full_name: 'أحمد محمد الصالحي', role: 'promoter', current_city: 'الأصبحي', current_supermarket_id: 'sup-1', leave_remaining: 12.5, biometric_locked: false },
+        { id: 'u-2', employee_id: 'EMP-102', full_name: 'سالم عبدالله باوزير', role: 'promoter', current_city: 'المكلا', current_supermarket_id: 'sup-2', leave_remaining: 9.0, biometric_locked: true }
+      ];
+      state.logs = [
+        { id: 'l-1', promoter_uid: 'u-1', work_date: todayStr, shift: 'MORNING', action: 'IN', device_time: new Date().toISOString(), is_offline: false, biometric_status: 'VERIFIED', status: 'APPROVED', review_flags: [] },
+        { id: 'l-2', promoter_uid: 'u-2', work_date: todayStr, shift: 'MORNING', action: 'IN', device_time: new Date().toISOString(), is_offline: true, biometric_status: 'ENROLLMENT_CHANGED', status: 'NEEDS_REVIEW', review_flags: ['ENROLLMENT_CHANGED', 'WEAK_GPS_INDOOR'] }
+      ];
+      state.leaves = [
+        { id: 'lv-1', promoter_uid: 'u-1', city: 'الأصبحي', start_date: todayStr, end_date: todayStr, days_count: 1, reason: 'ظرف عائلي', status: 'PENDING' }
+      ];
+      state.audits = [
+        { created_at: new Date().toISOString(), action_type: 'DEMO_MODE', target_id: 'system', reason: 'معاينة تجريبية قبل إنشاء حساب المدير في Supabase' }
+      ];
+    }
+
+    async function fetchLiveData() {
+      if (state.isDemo || !sb) { renderAll(); return; }
+      try {
+        const selDate = document.getElementById('filterDate').value || todayStr;
+        const [pRes, sRes, lRes, lvRes, aRes] = await Promise.all([
+          sb.from('profiles').select('*').order('employee_id'),
+          sb.from('supermarkets').select('*').order('name'),
+          sb.from('attendance_logs').select('*').eq('work_date', selDate),
+          sb.from('leave_requests').select('*').order('created_at', { ascending: false }).limit(50),
+          sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(50)
+        ]);
+        if (pRes.error) throw pRes.error;
+        state.profiles = pRes.data || [];
+        state.supermarkets = sRes.data || [];
+        state.logs = lRes.data || [];
+        state.leaves = lvRes.data || [];
+        state.audits = aRes.data || [];
+        renderAll();
+      } catch (e) {
+        showToast('تعذّر تحميل البيانات من Supabase: ' + (e.message || e));
+      }
+    }
+
+    function renderAll() {
+      const promoters = state.profiles.filter(p => p.role === 'promoter');
+      const reviews = state.logs.filter(l => l.status === 'NEEDS_REVIEW');
+      const pendingLeaves = state.leaves.filter(l => l.status === 'PENDING');
+      const offlineCount = state.logs.filter(l => l.is_offline).length;
+
+      document.getElementById('badgeReviews').textContent = reviews.length;
+      document.getElementById('badgeLeaves').textContent = pendingLeaves.length;
+
+      document.getElementById('kpiGrid').innerHTML = [
+        { label: 'إجمالي المروّجين', val: promoters.length, icon: 'users', tone: 'text-[#0f3d5e] bg-slate-100' },
+        { label: 'عمليات اليوم', val: state.logs.length, icon: 'check-circle', tone: 'text-emerald-700 bg-emerald-50' },
+        { label: 'تحتاج مراجعة', val: reviews.length, icon: 'alert-circle', tone: 'text-amber-700 bg-amber-50' },
+        { label: 'سجلات بلا إنترنت', val: offlineCount, icon: 'cloud-off', tone: 'text-rose-700 bg-rose-50' }
+      ].map(c => `
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+          <div><div class="text-xs text-slate-500">${c.label}</div><div class="text-2xl font-bold mt-1">${c.val}</div></div>
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center ${c.tone}"><i data-lucide="${c.icon}" class="w-5 h-5"></i></div>
+        </div>
+      `).join('');
+
+      const q = document.getElementById('filterSearch').value.trim().toLowerCase();
+      const filtered = promoters.filter(p => !q || (p.full_name || '').toLowerCase().includes(q) || (p.employee_id || '').toLowerCase().includes(q));
+      document.getElementById('tableCountLabel').textContent = `${filtered.length} مروّج`;
+
+      const tbody = document.getElementById('attendanceTableBody');
+      tbody.innerHTML = filtered.length ? filtered.map(p => {
+        const sup = state.supermarkets.find(s => s.id === p.current_supermarket_id);
+        const pLogs = state.logs.filter(l => l.promoter_uid === p.id);
+        const getT = (sh, ac) => fmtIsoYemen(pLogs.find(x => x.shift === sh && x.action === ac)?.device_time);
+        const hasRev = pLogs.some(x => x.status === 'NEEDS_REVIEW');
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="px-4 py-3"><div class="font-semibold">${p.full_name}</div><div class="text-xs text-slate-500">${p.employee_id}</div></td>
+            <td class="px-3 py-3 text-xs"><div class="font-medium">${sup ? sup.name : 'غير مكلّف'}</div><div class="text-slate-500">${p.current_city || '—'}</div></td>
+            <td class="px-3 py-3 text-center text-xs">${getT('MORNING', 'IN')}</td>
+            <td class="px-3 py-3 text-center text-xs">${getT('MORNING', 'OUT')}</td>
+            <td class="px-3 py-3 text-center text-xs">${getT('EVENING', 'IN')}</td>
+            <td class="px-3 py-3 text-center text-xs">${getT('EVENING', 'OUT')}</td>
+            <td class="px-3 py-3 text-center text-xs">
+              ${hasRev ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">يحتاج مراجعة</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">سليم ✓</span>'}
+              ${p.biometric_locked ? '<div class="text-[11px] text-rose-700 font-semibold mt-1">بصمة موقوفة</div>' : ''}
+            </td>
+            <td class="px-4 py-3 text-center">
+              <button data-report-uid="${p.id}" class="px-3 py-1.5 rounded-lg bg-[#0f3d5e]/10 text-[#0f3d5e] hover:bg-[#0f3d5e] hover:text-white text-xs font-semibold">تقرير PDF</button>
+            </td>
+          </tr>
+        `;
+      }).join('') : '<tr><td colspan="8" class="py-8 text-center text-slate-400 text-sm">لا يوجد مروّجون مسجّلون بعد.</td></tr>';
+
+      // طابور المراجعة
+      document.getElementById('reviewsList').innerHTML = reviews.length ? reviews.map(r => {
+        const p = state.profiles.find(x => x.id === r.promoter_uid);
+        return `
+          <div class="bg-white rounded-xl border border-amber-200 p-4 shadow-sm space-y-3">
+            <div class="flex justify-between items-start">
+              <div><div class="font-bold text-sm">${p ? p.full_name : r.promoter_uid}</div><div class="text-xs text-slate-500">${r.work_date} • ${r.shift}/${r.action}</div></div>
+              <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">${fmtIsoYemen(r.device_time)}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${(r.review_flags || []).map(f => `<span class="text-[11px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">${f}</span>`).join('')}
+            </div>
+            <div class="flex gap-2 pt-2 border-t border-slate-100">
+              <button data-approve-log="${r.id}" class="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">اعتماد</button>
+              ${r.biometric_status === 'ENROLLMENT_CHANGED' ? `<button data-rebind-uid="${r.promoter_uid}" class="flex-1 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold">إعادة ربط البصمة</button>` : ''}
+              <button data-reject-log="${r.id}" class="flex-1 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">رفض</button>
+            </div>
+          </div>
+        `;
+      }).join('') : '<div class="col-span-full bg-white rounded-xl border p-8 text-center text-slate-400 text-sm">لا توجد حالات معلّقة للمراجعة.</div>';
+
+      // طلبات الإجازات
+      document.getElementById('leavesList').innerHTML = state.leaves.length ? state.leaves.map(l => {
+        const p = state.profiles.find(x => x.id === l.promoter_uid);
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex justify-between">
+              <div><div class="font-bold text-sm">${p ? p.full_name : l.promoter_uid}</div><div class="text-xs text-slate-500">${l.start_date} إلى ${l.end_date} (${l.days_count} يوم)</div></div>
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${l.status === 'PENDING' ? 'bg-sky-50 text-sky-700' : l.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${l.status}</span>
+            </div>
+            <div class="text-xs text-slate-600">${l.reason || '—'}</div>
+            ${l.status === 'PENDING' ? `
+              <div class="flex gap-2">
+                <button data-leave-dec="APPROVED" data-leave-id="${l.id}" class="flex-1 py-2 rounded-lg bg-[#0f3d5e] text-white text-xs font-semibold">موافقة وخصم الرصيد</button>
+                <button data-leave-dec="REJECTED" data-leave-id="${l.id}" class="flex-1 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">رفض</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('') : '<div class="col-span-full bg-white rounded-xl border p-8 text-center text-slate-400 text-sm">لا توجد طلبات إجازة.</div>';
+
+      // الفروع
+      document.getElementById('branchesTableBody').innerHTML = state.supermarkets.length ? state.supermarkets.map(b => `
+        <tr>
+          <td class="px-4 py-3 font-semibold">${b.name}</td>
+          <td class="px-3 py-3 text-xs">${b.governorate} — ${b.city}</td>
+          <td class="px-3 py-3 text-center font-mono text-xs">${Number(b.lat || 0).toFixed(4)}, ${Number(b.lng || 0).toFixed(4)}</td>
+          <td class="px-3 py-3 text-center text-xs">${b.allowed_radius_meters}م</td>
+          <td class="px-4 py-3 text-center"><button data-qr-id="${b.id}" class="px-3 py-1.5 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-700 hover:text-white text-xs font-semibold">طباعة QR</button></td>
+        </tr>
+      `).join('') : '<tr><td colspan="5" class="py-8 text-center text-slate-400 text-sm">أضف أول سوبر الآن.</td></tr>';
+
+      // التدقيق
+      document.getElementById('auditTableBody').innerHTML = state.audits.map(a => `
+        <tr>
+          <td class="px-4 py-2.5 text-xs text-slate-500">${fmtIsoYemen(a.created_at)}</td>
+          <td class="px-4 py-2.5 text-xs font-semibold">${a.action_type}</td>
+          <td class="px-4 py-2.5 text-xs font-mono">${a.target_id}</td>
+          <td class="px-4 py-2.5 text-xs text-slate-600">${a.reason || '—'}</td>
+        </tr>
+      `).join('');
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // تسجيل الدخول
+    document.getElementById('btnLiveLogin').addEventListener('click', async () => {
+      const raw = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+      errEl.textContent = '';
+      if (!raw || !password) { errEl.textContent = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.'; return; }
+      const email = raw.includes('@') ? raw : `${raw.toLowerCase()}@promo.local`;
+      try {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) { errEl.textContent = 'بيانات الدخول غير صحيحة: ' + error.message; return; }
+        state.isDemo = false;
+        document.getElementById('connModeLabel').textContent = 'متصل مباشرة بـ Supabase';
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        document.getElementById('appShell').classList.add('flex');
+        await fetchLiveData();
+      } catch (e) {
+        errEl.textContent = 'تعذّر الاتصال بـ Supabase: ' + (e.message || e);
+      }
+    });
+
+    document.getElementById('btnEnterDemo').addEventListener('click', () => {
+      loadDemoData();
+      document.getElementById('connModeLabel').textContent = 'وضع معاينة تجريبي (Demo)';
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      document.getElementById('appShell').classList.add('flex');
+      renderAll();
+    });
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      if (!state.isDemo && sb) { try { await sb.auth.signOut(); } catch (_) {} }
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('loginScreen').classList.remove('hidden');
+    });
+
+    document.getElementById('btnRefreshLive').addEventListener('click', fetchLiveData);
+    document.getElementById('filterSearch').addEventListener('input', renderAll);
+    document.getElementById('filterDate').addEventListener('change', fetchLiveData);
+    document.getElementById('btnResetFilters').addEventListener('click', () => {
+      document.getElementById('filterSearch').value = '';
+      document.getElementById('filterDate').value = todayStr;
+      fetchLiveData();
+    });
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['dashboard', 'reviews', 'leaves', 'branches', 'audit'].forEach(t => {
+          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== state.activeTab);
+        });
+      });
+    });
+
+    // إضافة سوبر جديد
+    document.getElementById('btnOpenAddBranch').addEventListener('click', () => {
+      const m = document.getElementById('addBranchModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    });
+    document.getElementById('btnCancelBranch').addEventListener('click', () => {
+      const m = document.getElementById('addBranchModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    });
+    document.getElementById('btnSaveBranch').addEventListener('click', async () => {
+      const name = document.getElementById('newBrName').value.trim();
+      const governorate = document.getElementById('newBrGov').value.trim();
+      const city = document.getElementById('newBrCity').value.trim();
+      const lat = parseFloat(document.getElementById('newBrLat').value) || 0;
+      const lng = parseFloat(document.getElementById('newBrLng').value) || 0;
+      const allowed_radius_meters = parseInt(document.getElementById('newBrRadius').value, 10) || 80;
+      if (!name || !governorate || !city) { showToast('أكمل اسم السوبر والمحافظة والمدينة'); return; }
+      const qr_code_hash = `PROMO-QR-${Date.now().toString(36).toUpperCase()}`;
+
+      if (state.isDemo) {
+        state.supermarkets.push({ id: 'sup-' + Date.now(), name, governorate, city, lat, lng, allowed_radius_meters, qr_code_hash });
+      } else {
+        const { error } = await sb.from('supermarkets').insert([{ name, governorate, city, lat, lng, allowed_radius_meters, qr_code_hash }]);
+        if (error) { showToast('خطأ في الحفظ: ' + error.message); return; }
+        await fetchLiveData();
+      }
+      document.getElementById('addBranchModal').classList.add('hidden');
+      showToast('تم حفظ السوبر وتوليد كود QR بنجاح');
+      renderAll();
+    });
+
+    // الأحداث الديناميكية
+    document.body.addEventListener('click', async (e) => {
+      const qrBtn = e.target.closest('[data-qr-id]');
+      if (qrBtn) {
+        const b = state.supermarkets.find(x => x.id === qrBtn.dataset.qrId);
+        if (!b) return;
+        document.getElementById('qrBranchTitle').textContent = b.name;
+        document.getElementById('qrBranchSub').textContent = `${b.governorate} — ${b.city}`;
+        document.getElementById('qrCodeRawText').textContent = b.qr_code_hash || b.id;
+        const box = document.getElementById('qrCodeCanvas');
+        box.innerHTML = '';
+        if (window.QRCode) new QRCode(box, { text: b.qr_code_hash || b.id, width: 180, height: 180, colorDark: '#0f3d5e', colorLight: '#ffffff' });
+        const m = document.getElementById('qrModal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+        return;
+      }
+
+      const appLog = e.target.closest('[data-approve-log]');
+      if (appLog) {
+        const id = appLog.dataset.approveLog;
+        if (state.isDemo) {
+          const item = state.logs.find(x => x.id === id);
+          if (item) item.status = 'APPROVED';
+        } else {
+          const { error } = await sb.from('attendance_logs').update({ status: 'APPROVED', reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (error) { showToast(error.message); return; }
+          await fetchLiveData();
+        }
+        showToast('تم اعتماد السجل ✓'); renderAll(); return;
+      }
+
+      const rejLog = e.target.closest('[data-reject-log]');
+      if (rejLog) {
+        const id = rejLog.dataset.rejectLog;
+        if (state.isDemo) {
+          const item = state.logs.find(x => x.id === id);
+          if (item) item.status = 'REJECTED';
+        } else {
+          const { error } = await sb.from('attendance_logs').update({ status: 'REJECTED', reviewed_at: new Date().toISOString() }).eq('id', id);
+          if (error) { showToast(error.message); return; }
+          await fetchLiveData();
+        }
+        showToast('تم رفض السجل'); renderAll(); return;
+      }
+
+      const rebind = e.target.closest('[data-rebind-uid]');
+      if (rebind) {
+        const uid = rebind.dataset.rebindUid;
+        if (state.isDemo) {
+          const p = state.profiles.find(x => x.id === uid);
+          if (p) p.biometric_locked = false;
+        } else {
+          const { error } = await sb.rpc('reset_device_and_biometric', { p_target_uid: uid, p_reason: 'إعادة ربط من لوحة الإدارة' });
+          if (error) { showToast(error.message); return; }
+          await fetchLiveData();
+        }
+        showToast('تم فك ربط الجهاز وإعادة تفعيل البصمة ✓'); renderAll(); return;
+      }
+
+      const lvBtn = e.target.closest('[data-leave-id]');
+      if (lvBtn) {
+        const id = lvBtn.dataset.leaveId;
+        const dec = lvBtn.dataset.leaveDec;
+        if (state.isDemo) {
+          const lv = state.leaves.find(x => x.id === id);
+          if (lv) lv.status = dec;
+        } else {
+          const { error } = await sb.rpc('review_leave_request', { p_request_id: id, p_decision: dec, p_reason: '' });
+          if (error) { showToast(error.message); return; }
+          await fetchLiveData();
+        }
+        showToast(dec === 'APPROVED' ? 'تم اعتماد الإجازة وخصم الرصيد ✓' : 'تم رفض الإجازة'); renderAll(); return;
+      }
+
+      const repBtn = e.target.closest('[data-report-uid]');
+      if (repBtn) {
+        const p = state.profiles.find(x => x.id === repBtn.dataset.reportUid);
+        if (!p) return;
+        const pLogs = state.logs.filter(l => l.promoter_uid === p.id);
+        const getT = (sh, ac) => fmtIsoYemen(pLogs.find(x => x.shift === sh && x.action === ac)?.device_time);
+        document.getElementById('printReportArea').innerHTML = `
+          <div class="flex justify-between border-b-2 border-[#0f3d5e] pb-3">
+            <div><h2 class="text-lg font-bold text-[#0f3d5e]">تقرير الحضور والانصراف</h2><p class="text-xs text-slate-500">نظام إدارة فريق الترويج (Supabase)</p></div>
+            <div class="text-left text-xs text-slate-500"><div>التاريخ: ${document.getElementById('filterDate').value}</div><div>الإنشاء (اليمن): ${yemenTimeNow()}</div></div>
+          </div>
+          <div class="grid grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border text-xs">
+            <div><span class="text-slate-500 block">المروّج</span><strong>${p.full_name}</strong></div>
+            <div><span class="text-slate-500 block">الرقم الوظيفي</span><strong>${p.employee_id}</strong></div>
+            <div><span class="text-slate-500 block">الرصيد المتبقي</span><strong>${p.leave_remaining} يوم</strong></div>
+          </div>
+          <table class="w-full border-collapse text-xs text-center">
+            <thead><tr class="bg-[#0f3d5e] text-white"><th class="border p-2">حضور الصباح</th><th class="border p-2">انصراف الصباح</th><th class="border p-2">حضور المساء</th><th class="border p-2">انصراف المساء</th></tr></thead>
+            <tbody><tr><td class="border p-2">${getT('MORNING','IN')}</td><td class="border p-2">${getT('MORNING','OUT')}</td><td class="border p-2">${getT('EVENING','IN')}</td><td class="border p-2">${getT('EVENING','OUT')}</td></tr></tbody>
+          </table>
+        `;
+        const m = document.getElementById('reportModal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+    });
+
+    document.getElementById('btnCloseQrModal').addEventListener('click', () => document.getElementById('qrModal').classList.add('hidden'));
+    document.getElementById('btnPrintQrPoster').addEventListener('click', () => {
+      document.body.classList.remove('printing-report'); document.body.classList.add('printing-qr'); window.print();
+    });
+    document.getElementById('btnCloseReport').addEventListener('click', () => document.getElementById('reportModal').classList.add('hidden'));
+    document.getElementById('btnPrintPdf').addEventListener('click', () => {
+      document.body.classList.remove('printing-qr'); document.body.classList.add('printing-report'); window.print();
+    });
+
+    document.getElementById('yemenClock').textContent = yemenTimeNow();
+    setInterval(() => { document.getElementById('yemenClock').textContent = yemenTimeNow(); }, 30000);
+    if (window.lucide) lucide.createIcons();
+  </script>
+</body>
+</html>
